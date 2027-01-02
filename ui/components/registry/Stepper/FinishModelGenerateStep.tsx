@@ -12,7 +12,29 @@ import {
   ModelImportMessages,
 } from '@/components/layout/NotificationCenter/formatters/model_registration';
 import { ErrorMetadataFormatter } from '@/components/layout/NotificationCenter/formatters/error';
+import { normalizeEventError } from '@/components/layout/NotificationCenter/formatters/event_error';
 import { formatApiError } from '@/utils/helpers/meshkitError';
+
+const INVALID_RESPONSE_MESSAGE =
+  'The server returned an invalid response. Your session may have expired; log in again and retry.';
+
+const hasErrorDetails = (eventError: unknown): boolean => {
+  const details = normalizeEventError(eventError);
+  return (
+    !!details &&
+    [
+      details.longDescription,
+      details.causes,
+      details.probableCause,
+      details.suggestedRemediation,
+    ].some((entries) => entries.length > 0)
+  );
+};
+
+const formatRequestError = (error: unknown): string =>
+  (error as { status?: unknown }).status === 'PARSING_ERROR'
+    ? INVALID_RESPONSE_MESSAGE
+    : formatApiError(error, 'No further details available.').message;
 
 const FinishModelGenerateStep = ({
   requestBody,
@@ -54,7 +76,7 @@ const FinishModelGenerateStep = ({
   }
   if (error) {
     const eventError = generateEvent?.metadata?.error;
-    if (eventError) {
+    if (hasErrorDetails(eventError)) {
       return <ErrorMetadataFormatter metadata={eventError} event={generateEvent} />;
     }
     // The server event carries the full details, but it may never arrive, e.g. when the
@@ -62,7 +84,7 @@ const FinishModelGenerateStep = ({
     return (
       <Alert severity="error" variant="outlined">
         <AlertTitle>Failed to import model</AlertTitle>
-        <RenderMarkdown content={formatApiError(error, 'No further details available.').message} />
+        <RenderMarkdown content={formatRequestError(error)} />
       </Alert>
     );
   }
