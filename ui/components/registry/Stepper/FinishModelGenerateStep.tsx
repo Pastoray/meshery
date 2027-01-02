@@ -1,6 +1,7 @@
 import React from 'react';
 import { useContext } from 'react';
 import { capitalize } from 'lodash';
+import type { FetchBaseQueryError } from '@reduxjs/toolkit/query';
 import { Alert, AlertTitle, RenderMarkdown } from '@sistent/sistent';
 import { Loading } from '@/components/designs/lifecycle/common';
 import { NotificationCenterContext } from '@/components/layout/NotificationCenter';
@@ -15,7 +16,7 @@ import { ErrorMetadataFormatter } from '@/components/layout/NotificationCenter/f
 import { normalizeEventError } from '@/components/layout/NotificationCenter/formatters/event_error';
 import { formatApiError } from '@/utils/helpers/meshkitError';
 
-const INVALID_RESPONSE_MESSAGE =
+const SESSION_EXPIRED_MESSAGE =
   'The server returned an invalid response. Your session may have expired; log in again and retry.';
 
 const hasErrorDetails = (eventError: unknown): boolean => {
@@ -31,10 +32,20 @@ const hasErrorDetails = (eventError: unknown): boolean => {
   );
 };
 
-const formatRequestError = (error: unknown): string =>
-  (error as { status?: unknown }).status === 'PARSING_ERROR'
-    ? INVALID_RESPONSE_MESSAGE
-    : formatApiError(error, 'No further details available.').message;
+const formatRequestError = (error: unknown): string => {
+  const requestError = error as FetchBaseQueryError;
+  if (requestError.status !== 'PARSING_ERROR') {
+    return formatApiError(error, 'No further details available.').message;
+  }
+  const { originalStatus } = requestError;
+  // An expired session redirects to the login page, which arrives as a successful HTML
+  // response. Other statuses come from elsewhere, e.g. a gateway's own error page.
+  const mayBeExpiredSession =
+    (originalStatus >= 200 && originalStatus < 300) || [401, 403].includes(originalStatus);
+  return mayBeExpiredSession
+    ? SESSION_EXPIRED_MESSAGE
+    : `The server returned an invalid response (HTTP ${originalStatus}).`;
+};
 
 const FinishModelGenerateStep = ({
   requestBody,

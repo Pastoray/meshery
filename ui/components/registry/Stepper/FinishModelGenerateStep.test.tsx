@@ -88,6 +88,16 @@ describe('FinishModelGenerateStep', () => {
       'The server returned an invalid response. Your session may have expired; log in again and retry.',
     ],
     [
+      'the session is rejected with an HTML page',
+      {
+        status: 'PARSING_ERROR',
+        originalStatus: 401,
+        data: '<!DOCTYPE html><html><body><h1>Choose a provider</h1></body></html>',
+        error: 'SyntaxError: Unexpected token <',
+      },
+      'The server returned an invalid response. Your session may have expired; log in again and retry.',
+    ],
+    [
       'the server returns a MeshKit error',
       {
         status: 500,
@@ -106,6 +116,20 @@ describe('FinishModelGenerateStep', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Failed to import model');
     expect(screen.getByRole('alert')).toHaveTextContent(expected);
     expect(document.body).not.toHaveTextContent(/Choose a provider|DOCTYPE|SyntaxError/);
+  });
+
+  it('shows the HTTP status, not a login hint, when a gateway returns its own error page', () => {
+    renderFailedImport({
+      status: 'PARSING_ERROR',
+      originalStatus: 504,
+      data: '<html><body><h1>Gateway Time-out</h1></body></html>',
+      error: 'SyntaxError: Unexpected token <',
+    });
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'The server returned an invalid response (HTTP 504).',
+    );
+    expect(document.body).not.toHaveTextContent(/log in again|Gateway Time-out/);
   });
 
   it.each([
