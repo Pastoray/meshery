@@ -1,6 +1,7 @@
 import React from 'react';
 import { useContext } from 'react';
 import { capitalize } from 'lodash';
+import { Alert, AlertTitle, RenderMarkdown } from '@sistent/sistent';
 import { Loading } from '@/components/designs/lifecycle/common';
 import { NotificationCenterContext } from '@/components/layout/NotificationCenter';
 import { useEffect } from 'react';
@@ -11,6 +12,7 @@ import {
   ModelImportMessages,
 } from '@/components/layout/NotificationCenter/formatters/model_registration';
 import { ErrorMetadataFormatter } from '@/components/layout/NotificationCenter/formatters/error';
+import { formatApiError } from '@/utils/helpers/meshkitError';
 
 const FinishModelGenerateStep = ({
   requestBody,
@@ -51,8 +53,17 @@ const FinishModelGenerateStep = ({
     return <Loading message={progressMessage} />;
   }
   if (error) {
+    const eventError = generateEvent?.metadata?.error;
+    if (eventError) {
+      return <ErrorMetadataFormatter metadata={eventError} event={generateEvent} />;
+    }
+    // The server event carries the full details, but it may never arrive, e.g. when the
+    // network drops or the session expires. Show the request's own error until it does.
     return (
-      <ErrorMetadataFormatter metadata={generateEvent?.metadata.error} event={generateEvent} />
+      <Alert severity="error" variant="outlined">
+        <AlertTitle>Failed to import model</AlertTitle>
+        <RenderMarkdown content={formatApiError(error, 'No further details available.').message} />
+      </Alert>
     );
   }
 
