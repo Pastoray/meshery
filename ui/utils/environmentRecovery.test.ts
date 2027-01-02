@@ -86,6 +86,139 @@ describe('extractExpectedResources', () => {
   });
 });
 
+describe('analyzeDesign: annotations', () => {
+  it('ignores annotation components, neither extracting nor reporting them', () => {
+    const { resources, skipped } = analyzeDesign({
+      components: [
+        // An annotation with a kind and a usable name must not become an expected resource.
+        {
+          displayName: 'containers',
+          metadata: { isAnnotation: true },
+          component: { kind: 'Container' },
+          configuration: { metadata: { name: 'containers.0' } },
+        },
+        // An annotation with no usable name must not be reported as skipped either.
+        {
+          displayName: 'My Note',
+          metadata: { isAnnotation: true },
+          component: { kind: 'Note' },
+        },
+        {
+          displayName: 'web',
+          metadata: { isAnnotation: false },
+          component: { kind: 'Service' },
+        },
+      ],
+    });
+    expect(resources).toEqual([{ kind: 'Service', name: 'web' }]);
+    expect(skipped).toEqual([]);
+  });
+
+  it('does not suggest a redeploy for an annotation that was never deployed', () => {
+    const { resources, skipped } = analyzeDesign({
+      components: [
+        { displayName: 'demo', component: { kind: 'Namespace' } },
+        {
+          displayName: 'containers',
+          metadata: { isAnnotation: true },
+          component: { kind: 'Container' },
+          configuration: { metadata: { name: 'containers.0' } },
+        },
+      ],
+    });
+    const report = validateEnvironment({
+      reachability: 'reachable',
+      expected: resources,
+      live: [live('Namespace', 'demo')],
+      skipped,
+    });
+    expect(report.status).toBe('ready');
+    expect(suggestRecovery(report)).toEqual([]);
+  });
+});
+
+describe('analyzeDesign: malformed input', () => {
+  const named = (overrides: Record<string, unknown>) => ({
+    displayName: 'web',
+    component: { kind: 'Service' },
+    configuration: { metadata: { name: 'web' } },
+    ...overrides,
+  });
+
+  it('does not throw on malformed fields and keeps valid components', () => {
+    const design = {
+      components: [
+        named({ displayName: ['web'], configuration: {} }),
+        named({ component: { kind: 42 } }),
+        named({ component: { kind: { nested: true } } }),
+        named({ configuration: { metadata: { name: 123 } } }),
+        named({ configuration: { metadata: { name: 'web', namespace: 7 } } }),
+        named({ configuration: { metadata: { name: 'ok', namespace: 'demo' } } }),
+        null,
+        'not an object',
+        42,
+        [],
+      ],
+    };
+    expect(() => analyzeDesign(design)).not.toThrow();
+    expect(analyzeDesign(design).resources).toEqual([
+      { kind: 'Service', name: 'ok', namespace: 'demo' },
+    ]);
+  });
+
+  it('reports components with a malformed kind, name or namespace as skipped', () => {
+    const { skipped } = analyzeDesign({
+      components: [
+        named({ component: { kind: 42 } }),
+        named({ configuration: { metadata: { name: 123 } } }),
+        named({ configuration: { metadata: { name: 'web', namespace: 7 } } }),
+      ],
+    });
+    // A malformed kind has no kind to report; the others keep theirs.
+    expect(skipped).toEqual([
+      { displayName: 'web' },
+      { kind: 'Service', displayName: 'web' },
+      { kind: 'Service', displayName: 'web' },
+    ]);
+  });
+
+  it('does not fall back to displayName when metadata.name is malformed', () => {
+    const { resources, skipped } = analyzeDesign({
+      components: [named({ configuration: { metadata: { name: 123 } } })],
+    });
+    expect(resources).toEqual([]);
+    expect(skipped).toHaveLength(1);
+  });
+
+  it('ignores a non-string displayName but still uses metadata.name', () => {
+    const { resources, skipped } = analyzeDesign({
+      components: [named({ displayName: ['web'], configuration: { metadata: { name: 'real' } } })],
+    });
+    expect(resources).toEqual([{ kind: 'Service', name: 'real' }]);
+    expect(skipped).toEqual([]);
+  });
+
+  it('does not throw on malformed live resources', () => {
+    const malformed = [
+      { kind: 42, metadata: { name: 'web', namespace: 'demo' } },
+      { kind: 'Deployment', metadata: { name: 'web', namespace: 5 } },
+      { kind: 'Deployment', metadata: null },
+    ] as unknown as LiveResource[];
+    expect(() => checkResources([deploy, ns], malformed)).not.toThrow();
+    expect(checkResources([deploy], malformed)[0].state).toBe('missing');
+  });
+
+  it('treats an omitted namespace and "default" as the same resource when deduplicating', () => {
+    const { resources } = analyzeDesign({
+      components: [
+        named({ configuration: { metadata: { name: 'web' } } }),
+        named({ configuration: { metadata: { name: 'web', namespace: 'default' } } }),
+      ],
+    });
+    expect(resources).toHaveLength(1);
+  });
+});
+
 describe('analyzeDesign', () => {
   it('reports components that have a kind but no usable name as skipped', () => {
     const { resources, skipped } = analyzeDesign({
@@ -274,6 +407,139 @@ describe('validateEnvironment', () => {
     expect(validateEnvironment({ reachability: 'reachable', expected: [], live: [] }).status).toBe(
       'ready',
     );
+  });
+});
+
+describe('validateEnvironment: tutorial step requirements', () => {
+  const liveAll = [
+    live('Namespace', 'demo'),
+    live('Deployment', 'web', 'demo'),
+    live('Service', 'web', 'demo'),
+  ];
+  const configMap: ExpectedResource = { kind: 'ConfigMap', name: 'app-config', namespace: 'demo' };
+
+  it('checks a step requirement that is not part of the design', () => {
+    const report = validateEnvironment({
+      reachability: 'reachable',
+      expected,
+      live: liveAll,
+      steps: [{ id: 'cfg', title: 'Create the config', requires: [configMap] }],
+    });
+    expect(report.status).toBe('partial');
+    expect(report.problems.map((p) => [p.resource.name, p.origin])).toEqual([
+      ['app-config', 'tutorial'],
+    ]);
+    expect(report.affectedSteps.map((s) => s.id)).toEqual(['cfg']);
+  });
+
+  it('is ready when a tutorial-only requirement exists', () => {
+    const report = validateEnvironment({
+      reachability: 'reachable',
+      expected,
+      live: [...liveAll, live('ConfigMap', 'app-config', 'demo')],
+      steps: [{ id: 'cfg', title: 'Create the config', requires: [configMap] }],
+    });
+    expect(report.status).toBe('ready');
+    expect(report.checks).toHaveLength(4);
+  });
+
+  it('does not list a tutorial-only resource under redeploy-design', () => {
+    const report = validateEnvironment({
+      reachability: 'reachable',
+      expected,
+      live: [live('Namespace', 'demo'), live('Deployment', 'web', 'demo')],
+      steps: [{ id: 'cfg', title: 'Create the config', requires: [configMap] }],
+    });
+    const suggestions = suggestRecovery(report);
+    expect(suggestions.find((s) => s.action === 'redeploy-design')?.resources).toEqual([svc]);
+    expect(suggestions.find((s) => s.action === 'repeat-tutorial-step')).toEqual({
+      action: 'repeat-tutorial-step',
+      resources: [configMap],
+      requiresConfirmation: false,
+    });
+  });
+
+  it('suggests only repeating the step when just tutorial-only resources are missing', () => {
+    const report = validateEnvironment({
+      reachability: 'reachable',
+      expected,
+      live: liveAll,
+      steps: [{ id: 'cfg', title: 'Create the config', requires: [configMap] }],
+    });
+    expect(suggestRecovery(report).map((s) => s.action)).toEqual([
+      'repeat-tutorial-step',
+      'retry-validation',
+    ]);
+  });
+
+  it('counts a requirement that the design also has only once, as a design resource', () => {
+    const report = validateEnvironment({
+      reachability: 'reachable',
+      expected,
+      live: [],
+      steps,
+    });
+    expect(report.checks).toHaveLength(3);
+    expect(report.checks.every((c) => c.origin === 'design')).toBe(true);
+  });
+
+  describe('default namespace', () => {
+    const designDeployment: ExpectedResource = { kind: 'Deployment', name: 'web' }; // no namespace
+    const stepDeployment: ExpectedResource = {
+      kind: 'Deployment',
+      name: 'web',
+      namespace: 'default',
+    };
+
+    it('marks a step affected when it names the default namespace and the design omits it', () => {
+      const report = validateEnvironment({
+        reachability: 'reachable',
+        expected: [designDeployment],
+        live: [],
+        steps: [{ id: 'deploy', title: 'Deploy', requires: [stepDeployment] }],
+      });
+      expect(report.problems).toHaveLength(1);
+      expect(report.affectedSteps.map((s) => s.id)).toEqual(['deploy']);
+    });
+
+    it('marks a step affected when the step omits the namespace and the design names default', () => {
+      const report = validateEnvironment({
+        reachability: 'reachable',
+        expected: [stepDeployment],
+        live: [],
+        steps: [{ id: 'deploy', title: 'Deploy', requires: [designDeployment] }],
+      });
+      expect(report.affectedSteps.map((s) => s.id)).toEqual(['deploy']);
+    });
+
+    it('treats the two spellings as one resource instead of checking it twice', () => {
+      const report = validateEnvironment({
+        reachability: 'reachable',
+        expected: [designDeployment],
+        live: [],
+        steps: [{ id: 'deploy', title: 'Deploy', requires: [stepDeployment] }],
+      });
+      expect(report.checks).toHaveLength(1);
+      expect(report.checks[0].origin).toBe('design');
+    });
+
+    it('does not mark a step affected for the same name in another namespace', () => {
+      const report = validateEnvironment({
+        reachability: 'reachable',
+        expected: [designDeployment],
+        live: [live('Deployment', 'web', 'default')],
+        steps: [
+          {
+            id: 'other',
+            title: 'Other namespace',
+            requires: [{ kind: 'Deployment', name: 'web', namespace: 'other' }],
+          },
+        ],
+      });
+      // The design's resource is fine; the step's resource in "other" is a separate, missing one.
+      expect(report.problems.map((p) => p.resource.namespace)).toEqual(['other']);
+      expect(report.affectedSteps.map((s) => s.id)).toEqual(['other']);
+    });
   });
 });
 
