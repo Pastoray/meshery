@@ -225,3 +225,37 @@ func TestGetResultsListsAProfilesNewestRunsFirst(t *testing.T) {
 	}
 	require.Equal(t, []string{"newest", "middle", "oldest"}, names)
 }
+
+// A profile's results page breaks exact start time ties by id, and orders runs
+// within one second by their fractional start time rather than by id.
+func TestGetResultsBreaksStartTimeTiesByID(t *testing.T) {
+	persister := newMesheryResultsPersisterForTest(t)
+	profile := core.Uuid(uuid.Must(uuid.FromString("00000000-0000-0000-0000-0000000000aa")))
+	base := time.Date(2026, time.December, 10, 12, 0, 0, 0, time.UTC)
+
+	for _, run := range []struct {
+		name, id string
+		offset   time.Duration
+	}{
+		{"tie-low-id", "00000000-0000-0000-0000-000000000001", 500 * time.Millisecond},
+		// Highest id but earliest in the second, so ordering by id alone lists it first.
+		{"earlier-in-second", "00000000-0000-0000-0000-000000000003", 100 * time.Millisecond},
+		{"tie-high-id", "00000000-0000-0000-0000-000000000002", 500 * time.Millisecond},
+	} {
+		start := base.Add(run.offset)
+		data, err := json.Marshal(&MesheryResult{Name: run.name, PerformanceProfile: &profile, TestStartTime: &start})
+		require.NoError(t, err)
+		require.NoError(t, persister.WriteResult(core.Uuid(uuid.Must(uuid.FromString(run.id))), data))
+	}
+
+	var names []string
+	for page := uint64(0); page < 3; page++ {
+		b, err := persister.GetResults(page, 1, profile.String(), nil)
+		require.NoError(t, err)
+		var got MesheryResultPage
+		require.NoError(t, json.Unmarshal(b, &got))
+		require.Len(t, got.Results, 1)
+		names = append(names, got.Results[0].Name)
+	}
+	require.Equal(t, []string{"tie-high-id", "tie-low-id", "earlier-in-second"}, names)
+}
