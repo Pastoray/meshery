@@ -399,6 +399,7 @@ export default function MeshSyncTable(props) {
             columns,
           );
           const connectionCapabilities = componentMetadata?.connectionCapabilities;
+          const resourceId = getColumnValue(tableMeta.rowData, 'id', columns);
           const DISCOVERED = {
             DISCOVERED: MESHSYNC_STATES.DISCOVERED,
           };
@@ -411,8 +412,8 @@ export default function MeshSyncTable(props) {
           return (
             <FormControl>
               <ConnectionStyledSelect
-                labelId="demo-simple-select-label"
-                id="demo-simple-select"
+                id={`meshsync-status-${resourceId}`}
+                inputProps={{ 'aria-label': 'Resource status' }}
                 // Register is an action, not a state the resource moves to, so the
                 // dropdown always shows Discovered and Register can be chosen again.
                 value={MESHSYNC_STATES.DISCOVERED}
@@ -425,7 +426,7 @@ export default function MeshSyncTable(props) {
                   setRegisterConnection({
                     capabilities: connectionCapabilities,
                     metadata: JsonParse(componentMetadata?.metadata),
-                    resourceID: getColumnValue(tableMeta.rowData, 'id', columns),
+                    resourceID: resourceId,
                   });
                   setRegistrationModal(true);
                 }}

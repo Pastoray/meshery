@@ -211,6 +211,15 @@ describe('MeshSync status dropdown', () => {
     expect(popup()).toBeInTheDocument();
   });
 
+  it('gives each row its own id and an accessible name', () => {
+    const controls = screen.getAllByRole('combobox', { name: 'Resource status' });
+
+    expect(controls).toHaveLength(2);
+    expect(controls[0].id).toBeTruthy();
+    expect(controls[1].id).toBeTruthy();
+    expect(controls[0].id).not.toBe(controls[1].id);
+  });
+
   it('does not expand the table row while the dropdown is used', async () => {
     await chooseRegister(userEvent.setup(), chip('resource-1'));
 
