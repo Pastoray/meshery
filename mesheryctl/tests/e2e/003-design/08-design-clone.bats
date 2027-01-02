@@ -17,9 +17,11 @@ setup() {
 
 @test "mesheryctl design clone creates a copy with the given name" {
   [ -n "$DESIGN_ID" ]
-  run $MESHERYCTL_BIN design clone "$DESIGN_ID" --name "e2e-clone-$RANDOM"
+  CLONE_NAME="e2e-clone-$RANDOM"
+  run $MESHERYCTL_BIN design clone "$DESIGN_ID" --name "$CLONE_NAME"
   assert_success
   assert_output --partial "cloned as"
+  assert_output --partial "$CLONE_NAME"
 
   CLONE_ID=$(echo "$output" | grep -oE '[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}' | tail -n 1)
   [ -n "$CLONE_ID" ]

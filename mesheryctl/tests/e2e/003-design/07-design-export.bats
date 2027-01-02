@@ -20,8 +20,10 @@ setup() {
   run $MESHERYCTL_BIN design export "$DESIGN_ID" --output "$BATS_TEST_TMPDIR"
   assert_success
   assert_output --partial "Design exported to"
-  run ls "$BATS_TEST_TMPDIR"
-  assert_output --partial ".yaml"
+  EXPORTED=$(find "$BATS_TEST_TMPDIR" -name '*.yaml' | head -n 1)
+  [ -s "$EXPORTED" ]
+  run cat "$EXPORTED"
+  assert_output --partial "nginx-deployment"
 }
 
 @test "mesheryctl design export with invalid type throws an error" {
