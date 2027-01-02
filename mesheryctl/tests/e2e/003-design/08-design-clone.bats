@@ -2,7 +2,7 @@
 
 setup_file() {
   "$MESHERYCTL_BIN" design import -f "$BATS_TEST_DIRNAME/fixtures/design-import/nginx.yaml" --source-type "Kubernetes Manifest" \
-    | grep -o '[0-9a-f]\{8\}' | head -n 1 > "$BATS_FILE_TMPDIR/id"
+    | sed -n 's/.*Design ID: \([0-9a-f]\{8\}\).*/\1/p' > "$BATS_FILE_TMPDIR/id"
 }
 
 teardown_file() {
